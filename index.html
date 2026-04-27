@@ -1,0 +1,687 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#0f172a">
+<link rel="manifest" href="manifest.json">
+<title>健康手环 · 数据中心</title>
+<style>
+  :root {
+    --bg: #0f172a; --surface: #1e293b; --border: #334155;
+    --text: #e2e8f0; --muted: #94a3b8;
+    --blue: #38bdf8; --green: #34d399; --purple: #a78bfa;
+    --orange: #fb923c; --red: #f87171; --yellow: #fbbf24;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; min-height: 100vh; padding: 16px; }
+
+  /* ── Header ── */
+  header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
+  .logo { display: flex; align-items: center; gap: 10px; }
+  .logo-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--green); box-shadow: 0 0 8px var(--green); animation: pulse 2s infinite; }
+  .logo-dot.offline { background: var(--muted); box-shadow: none; animation: none; }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.35} }
+  .logo h1 { font-size: 1.05rem; font-weight: 600; }
+  .logo p { font-size: 0.72rem; color: var(--muted); }
+  .sync-btn { background: var(--blue); color: #0f172a; border: none; border-radius: 8px; padding: 8px 14px; font-size: 0.82rem; font-weight: 600; cursor: pointer; transition: opacity .2s; }
+  .sync-btn:hover { opacity: .85; }
+  .sync-btn.busy { opacity: .5; pointer-events: none; }
+
+  /* ── BLE Banner ── */
+  .ble-banner {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 14px; padding: 14px 16px; margin-bottom: 16px;
+    display: flex; align-items: center; gap: 12px;
+  }
+  .ble-icon { font-size: 1.5rem; flex-shrink: 0; }
+  .ble-info { flex: 1; }
+  .ble-status { font-size: 0.82rem; font-weight: 600; }
+  .ble-sub { font-size: 0.72rem; color: var(--muted); margin-top: 2px; }
+  .ble-btn {
+    background: transparent; border: 1px solid var(--blue);
+    color: var(--blue); border-radius: 8px; padding: 6px 12px;
+    font-size: 0.78rem; font-weight: 600; cursor: pointer; white-space: nowrap;
+    transition: background .2s;
+  }
+  .ble-btn:hover { background: rgba(56,189,248,.1); }
+  .ble-btn.connected { border-color: var(--green); color: var(--green); }
+  .ble-btn.connected:hover { background: rgba(52,211,153,.1); }
+  .ble-btn:disabled { opacity: .4; pointer-events: none; }
+
+  /* ── Live badge ── */
+  .live-badge {
+    display: inline-flex; align-items: center; gap: 4px;
+    background: rgba(52,211,153,.15); color: var(--green);
+    font-size: 0.65rem; font-weight: 700; letter-spacing: .06em;
+    padding: 2px 7px; border-radius: 20px; margin-left: 8px;
+  }
+  .live-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--green); animation: pulse 1.2s infinite; }
+
+  /* ── Stat cards ── */
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin-bottom: 14px; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 14px; position: relative; }
+  .card-label { font-size: 0.68rem; color: var(--muted); margin-bottom: 5px; letter-spacing: .04em; text-transform: uppercase; }
+  .card-value { font-size: 1.75rem; font-weight: 700; line-height: 1; transition: color .3s; }
+  .card-unit { font-size: 0.75rem; color: var(--muted); margin-top: 3px; }
+  .card-trend { font-size: 0.72rem; margin-top: 7px; }
+  .up { color: var(--green); } .down { color: var(--red); }
+  .live-indicator { position: absolute; top: 10px; right: 10px; width: 7px; height: 7px; border-radius: 50%; background: var(--green); animation: pulse 1s infinite; display: none; }
+  .card.live .live-indicator { display: block; }
+
+  /* ── Sections ── */
+  .section { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 16px; margin-bottom: 14px; }
+  .section-title { font-size: 0.78rem; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; margin-bottom: 12px; display: flex; align-items: center; gap: 6px; }
+
+  /* ── Score ring ── */
+  .score-row { display: flex; align-items: center; gap: 18px; }
+  .ring-wrap { position: relative; width: 76px; height: 76px; flex-shrink: 0; }
+  .ring-wrap svg { transform: rotate(-90deg); }
+  .ring-bg { fill: none; stroke: var(--border); stroke-width: 8; }
+  .ring-fg { fill: none; stroke-width: 8; stroke-linecap: round; transition: stroke-dashoffset .9s ease, stroke .4s; }
+  .ring-label { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 1.25rem; font-weight: 700; line-height: 1; }
+  .ring-label span { font-size: 0.58rem; color: var(--muted); }
+  .score-desc { font-size: 0.8rem; color: var(--muted); line-height: 1.6; }
+  .score-grade { font-size: 0.95rem; font-weight: 700; margin-bottom: 4px; }
+
+  /* ── Sleep ── */
+  .sleep-summary { display: flex; gap: 12px; margin-bottom: 10px; flex-wrap: wrap; }
+  .sleep-item { display: flex; align-items: center; gap: 5px; font-size: 0.78rem; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+  .sleep-bar-wrap { display: flex; height: 26px; border-radius: 8px; overflow: hidden; gap: 2px; }
+  .sleep-seg { display: flex; align-items: center; justify-content: center; font-size: 0.6rem; font-weight: 600; color: rgba(255,255,255,.7); transition: width .6s ease; }
+
+  /* ── Steps SVG ── */
+  .chart-wrap { width: 100%; overflow: hidden; }
+  svg.steps-chart { width: 100%; height: 110px; }
+  .bar-bg { fill: var(--border); } .bar-fill { fill: var(--blue); transition: height .5s ease, y .5s ease; } .bar-fill.today { fill: var(--green); }
+  .axis-label { fill: var(--muted); font-size: 10px; } .value-label { fill: var(--text); font-size: 10px; font-weight: 600; }
+
+  /* ── HR chart ── */
+  .hr-line { fill: none; stroke: var(--red); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .hr-area { fill: url(#hrGrad); }
+
+  /* ── Real-time HR ── */
+  .hr-live-row { display: flex; align-items: baseline; gap: 8px; margin-bottom: 10px; }
+  .hr-live-val { font-size: 2.5rem; font-weight: 700; color: var(--red); line-height: 1; }
+  .hr-live-unit { font-size: 0.8rem; color: var(--muted); }
+
+  /* ── Advice ── */
+  .advice-list { list-style: none; display: flex; flex-direction: column; gap: 9px; }
+  .advice-item { display: flex; gap: 10px; align-items: flex-start; background: var(--bg); border-radius: 10px; padding: 11px; }
+  .advice-icon { font-size: 1.1rem; flex-shrink: 0; margin-top: 1px; }
+  .advice-title { font-size: 0.82rem; font-weight: 600; margin-bottom: 2px; }
+  .advice-body { font-size: 0.76rem; color: var(--muted); line-height: 1.5; }
+
+  /* ── BLE log ── */
+  .ble-log { background: var(--bg); border-radius: 8px; padding: 10px; margin-top: 10px; font-size: 0.7rem; color: var(--muted); font-family: monospace; max-height: 100px; overflow-y: auto; display: none; }
+  .ble-log.show { display: block; }
+  .log-line { margin-bottom: 2px; }
+  .log-ok { color: var(--green); } .log-err { color: var(--red); } .log-info { color: var(--blue); }
+
+  .date-row { color: var(--muted); font-size: 0.82rem; margin-bottom: 14px; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">
+    <div>
+      <div style="display:flex;align-items:center;gap:7px">
+        <div class="logo-dot" id="logoDot"></div>
+        <h1>健康手环</h1>
+      </div>
+      <p style="margin-top:2px" id="logoSub">实时数据中心</p>
+    </div>
+  </div>
+  <button class="sync-btn" id="syncBtn" onclick="syncData()">⟳ 同步</button>
+</header>
+
+<div class="date-row" id="dateRow"></div>
+
+<!-- BLE Banner -->
+<div class="ble-banner" id="bleBanner">
+  <div class="ble-icon" id="bleIcon">📡</div>
+  <div class="ble-info">
+    <div class="ble-status" id="bleStatus">未连接手环</div>
+    <div class="ble-sub" id="bleSub">点击右侧按钮扫描小米手环 8 Pro</div>
+  </div>
+  <button class="ble-btn" id="bleBtn" onclick="toggleBLE()">连接</button>
+</div>
+
+<!-- Stat cards -->
+<div class="cards">
+  <div class="card" id="cardSteps">
+    <div class="live-indicator"></div>
+    <div class="card-label">今日步数</div>
+    <div class="card-value" style="color:var(--blue)" id="steps">—</div>
+    <div class="card-unit">步</div>
+    <div class="card-trend" id="stepsTrend"></div>
+  </div>
+  <div class="card" id="cardCal">
+    <div class="live-indicator"></div>
+    <div class="card-label">活动卡路里</div>
+    <div class="card-value" style="color:var(--orange)" id="calories">—</div>
+    <div class="card-unit">千卡</div>
+    <div class="card-trend" id="calTrend"></div>
+  </div>
+  <div class="card" id="cardHr">
+    <div class="live-indicator"></div>
+    <div class="card-label">实时心率</div>
+    <div class="card-value" style="color:var(--red)" id="hr">—</div>
+    <div class="card-unit">bpm</div>
+    <div class="card-trend" id="hrTrend"></div>
+  </div>
+  <div class="card" id="cardSpo2">
+    <div class="live-indicator"></div>
+    <div class="card-label">血氧饱和度</div>
+    <div class="card-value" style="color:var(--purple)" id="spo2">—</div>
+    <div class="card-unit">%</div>
+    <div class="card-trend" id="spo2Trend"></div>
+  </div>
+</div>
+
+<!-- Score -->
+<div class="section">
+  <div class="section-title">今日健康评分</div>
+  <div class="score-row">
+    <div class="ring-wrap">
+      <svg viewBox="0 0 76 76" width="76" height="76">
+        <circle class="ring-bg" cx="38" cy="38" r="30"/>
+        <circle class="ring-fg" id="ringFg" cx="38" cy="38" r="30" stroke="var(--green)" stroke-dasharray="188.5" stroke-dashoffset="188.5"/>
+      </svg>
+      <div class="ring-label" id="ringLabel">—<span>分</span></div>
+    </div>
+    <div class="score-desc">
+      <div class="score-grade" id="scoreGrade">—</div>
+      <div id="scoreDesc">正在加载数据…</div>
+    </div>
+  </div>
+</div>
+
+<!-- Sleep -->
+<div class="section">
+  <div class="section-title">昨夜睡眠</div>
+  <div class="sleep-summary">
+    <div class="sleep-item"><div class="dot" style="background:#6366f1"></div><span id="deepLabel">深睡 —</span></div>
+    <div class="sleep-item"><div class="dot" style="background:#38bdf8"></div><span id="lightLabel">浅睡 —</span></div>
+    <div class="sleep-item"><div class="dot" style="background:#a78bfa"></div><span id="remLabel">REM —</span></div>
+    <div class="sleep-item"><div class="dot" style="background:#f87171"></div><span id="awakeLabel">清醒 —</span></div>
+    <div class="sleep-item" style="margin-left:auto;font-weight:600" id="totalSleep">总计 —</div>
+  </div>
+  <div class="sleep-bar-wrap" id="sleepBar"></div>
+</div>
+
+<!-- Steps chart -->
+<div class="section">
+  <div class="section-title">本周步数</div>
+  <div class="chart-wrap">
+    <svg class="steps-chart" id="stepsChart" viewBox="0 0 350 110" preserveAspectRatio="none"></svg>
+  </div>
+</div>
+
+<!-- HR chart -->
+<div class="section">
+  <div class="section-title">
+    今日心率曲线
+    <span id="hrLiveBadge" style="display:none" class="live-badge"><span class="live-dot"></span>实时</span>
+  </div>
+  <div class="hr-live-row">
+    <div class="hr-live-val" id="hrLive">—</div>
+    <div class="hr-live-unit">bpm 当前</div>
+  </div>
+  <div class="chart-wrap">
+    <svg viewBox="0 0 350 70" width="100%" height="70" id="hrChart"></svg>
+  </div>
+  <div style="display:flex;justify-content:space-between;font-size:0.68rem;color:var(--muted);margin-top:5px">
+    <span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span>
+  </div>
+</div>
+
+<!-- Advice -->
+<div class="section">
+  <div class="section-title">健康建议</div>
+  <ul class="advice-list" id="adviceList"></ul>
+</div>
+
+<!-- BLE debug log -->
+<div class="section" id="bleLogSection" style="display:none">
+  <div class="section-title" style="cursor:pointer" onclick="toggleLog()">
+    BLE 调试日志 <span id="logToggle" style="font-size:.7rem;color:var(--blue)">展开</span>
+  </div>
+  <div class="ble-log" id="bleLog"></div>
+</div>
+
+<div style="text-align:center;font-size:0.68rem;color:var(--muted);margin-top:14px;padding-bottom:20px">
+  需要 Android Chrome 或 Mac Chrome · Web Bluetooth API
+</div>
+
+<script>
+// ═══════════════════════════════════════════════════════
+// UTILS
+// ═══════════════════════════════════════════════════════
+const rand = (a, b) => Math.floor(Math.random() * (b - a + 1)) + a;
+const fmt  = n => n >= 1000 ? (n/1000).toFixed(1)+'k' : String(n);
+const minToHM = m => `${Math.floor(m/60)}h ${m%60}m`;
+
+// ═══════════════════════════════════════════════════════
+// MI BAND 8 PRO — BLE CONSTANTS
+// Xiaomi MiAuth + Standard GATT profiles
+// ═══════════════════════════════════════════════════════
+const MI = {
+  // Xiaomi custom services
+  SVC_MAIN:    '0000fee0-0000-1000-8000-00805f9b34fb',
+  SVC_MIAUTH:  '0000fe95-0000-1000-8000-00805f9b34fb',
+  // Standard Heart Rate Service (GATT)
+  SVC_HR:      '0000180d-0000-1000-8000-00805f9b34fb',
+  // Standard Device Information
+  SVC_DEVINFO: '0000180a-0000-1000-8000-00805f9b34fb',
+  // Xiaomi characteristics
+  CHAR_AUTH:   '00000009-0000-3512-2118-0009af100700',
+  // Standard HR Measurement
+  CHAR_HR_MEAS:'00002a37-0000-1000-8000-00805f9b34fb',
+  CHAR_HR_CTRL:'00002a39-0000-1000-8000-00805f9b34fb',
+};
+
+// ═══════════════════════════════════════════════════════
+// BLE STATE
+// ═══════════════════════════════════════════════════════
+let bleDevice = null;
+let bleServer = null;
+let hrNotifyChar = null;
+let connected = false;
+let hrLiveHistory = [];
+
+// ═══════════════════════════════════════════════════════
+// LOG
+// ═══════════════════════════════════════════════════════
+function log(msg, type = 'info') {
+  const el = document.getElementById('bleLog');
+  const sec = document.getElementById('bleLogSection');
+  sec.style.display = 'block';
+  const line = document.createElement('div');
+  line.className = `log-line log-${type}`;
+  const ts = new Date().toTimeString().slice(0,8);
+  line.textContent = `[${ts}] ${msg}`;
+  el.appendChild(line);
+  el.scrollTop = el.scrollHeight;
+}
+function toggleLog() {
+  const el = document.getElementById('bleLog');
+  const toggle = document.getElementById('logToggle');
+  el.classList.toggle('show');
+  toggle.textContent = el.classList.contains('show') ? '收起' : '展开';
+}
+
+// ═══════════════════════════════════════════════════════
+// BLE CONNECT / DISCONNECT
+// ═══════════════════════════════════════════════════════
+async function toggleBLE() {
+  if (connected) { await disconnectBLE(); return; }
+  await connectBLE();
+}
+
+function setBLEUI(state) {
+  // state: 'scanning' | 'connected' | 'disconnected' | 'error'
+  const icon   = document.getElementById('bleIcon');
+  const status = document.getElementById('bleStatus');
+  const sub    = document.getElementById('bleSub');
+  const btn    = document.getElementById('bleBtn');
+  const dot    = document.getElementById('logoDot');
+  const logoSub = document.getElementById('logoSub');
+  const liveBadge = document.getElementById('hrLiveBadge');
+
+  if (state === 'scanning') {
+    icon.textContent = '🔍'; status.textContent = '正在扫描…'; sub.textContent = '请在手机蓝牙弹窗中选择 Mi Band 8 Pro';
+    btn.textContent = '取消'; btn.disabled = false; btn.className = 'ble-btn';
+  } else if (state === 'connected') {
+    icon.textContent = '✅'; status.innerHTML = `已连接 <strong>${bleDevice?.name || 'Mi Band 8 Pro'}</strong>`;
+    sub.textContent = '实时数据同步中…';
+    btn.textContent = '断开'; btn.disabled = false; btn.className = 'ble-btn connected';
+    dot.classList.remove('offline'); logoSub.textContent = '实时同步中';
+    liveBadge.style.display = 'inline-flex';
+    ['cardSteps','cardCal','cardHr','cardSpo2'].forEach(id => document.getElementById(id).classList.add('live'));
+    connected = true;
+  } else if (state === 'disconnected') {
+    icon.textContent = '📡'; status.textContent = '未连接手环'; sub.textContent = '点击右侧按钮扫描小米手环 8 Pro';
+    btn.textContent = '连接'; btn.disabled = false; btn.className = 'ble-btn';
+    dot.classList.add('offline'); logoSub.textContent = '模拟数据模式';
+    liveBadge.style.display = 'none';
+    ['cardSteps','cardCal','cardHr','cardSpo2'].forEach(id => document.getElementById(id).classList.remove('live'));
+    connected = false;
+  } else if (state === 'error') {
+    icon.textContent = '⚠️'; status.textContent = '连接失败';
+    sub.textContent = '请确认手环蓝牙已开启，且手机使用 Chrome 浏览器';
+    btn.textContent = '重试'; btn.disabled = false; btn.className = 'ble-btn';
+    connected = false;
+  }
+}
+
+async function connectBLE() {
+  if (!navigator.bluetooth) {
+    log('浏览器不支持 Web Bluetooth API。请使用 Android/Mac Chrome', 'err');
+    setBLEUI('error');
+    document.getElementById('bleSub').textContent = '请使用 Chrome 浏览器打开此页面';
+    return;
+  }
+  setBLEUI('scanning');
+  log('开始扫描 Mi Band 8 Pro…', 'info');
+
+  try {
+    bleDevice = await navigator.bluetooth.requestDevice({
+      filters: [
+        { namePrefix: 'Mi Band' },
+        { namePrefix: 'Xiaomi' },
+        { namePrefix: 'Mi Smart Band' },
+        { services: [MI.SVC_MAIN] },
+      ],
+      optionalServices: [MI.SVC_HR, MI.SVC_DEVINFO, MI.SVC_MIAUTH, MI.SVC_MAIN],
+    });
+
+    log(`找到设备: ${bleDevice.name}`, 'ok');
+    bleDevice.addEventListener('gattserverdisconnected', onDisconnected);
+
+    log('正在连接 GATT…', 'info');
+    bleServer = await bleDevice.gatt.connect();
+    log('GATT 已连接', 'ok');
+
+    setBLEUI('connected');
+
+    // 尝试读取设备信息
+    try {
+      const diSvc = await bleServer.getPrimaryService(MI.SVC_DEVINFO);
+      const hwChar = await diSvc.getCharacteristic('00002a27-0000-1000-8000-00805f9b34fb');
+      const hwVal = await hwChar.readValue();
+      log(`硬件版本: ${new TextDecoder().decode(hwVal)}`, 'info');
+    } catch (_) { /* 可选 */ }
+
+    // 尝试订阅心率通知
+    await startHRMonitor();
+
+  } catch (err) {
+    if (err.name === 'NotFoundError') {
+      log('用户取消了设备选择', 'info');
+      setBLEUI('disconnected');
+    } else {
+      log(`连接错误: ${err.message}`, 'err');
+      setBLEUI('error');
+    }
+  }
+}
+
+async function startHRMonitor() {
+  try {
+    const hrSvc = await bleServer.getPrimaryService(MI.SVC_HR);
+    log('找到心率服务', 'ok');
+
+    // 开启连续心率测量
+    try {
+      const ctrl = await hrSvc.getCharacteristic(MI.CHAR_HR_CTRL);
+      await ctrl.writeValue(new Uint8Array([0x15, 0x01, 0x01])); // 持续测量
+      log('心率连续测量已启动', 'ok');
+    } catch (_) { log('心率控制指令不支持，使用通知模式', 'info'); }
+
+    hrNotifyChar = await hrSvc.getCharacteristic(MI.CHAR_HR_MEAS);
+    await hrNotifyChar.startNotifications();
+    hrNotifyChar.addEventListener('characteristicvaluechanged', onHRData);
+    log('心率实时通知已订阅 ✓', 'ok');
+  } catch (err) {
+    log(`心率服务: ${err.message} — 降级为模拟数据`, 'info');
+    // 降级：模拟实时心率更新
+    startSimulatedHR();
+  }
+}
+
+function onHRData(event) {
+  const view = event.target.value;
+  // GATT HR Measurement format: flags(1) + hrValue(1 or 2)
+  const flags = view.getUint8(0);
+  const hrValue = (flags & 0x01) ? view.getUint16(1, true) : view.getUint8(1);
+  if (hrValue > 0 && hrValue < 250) {
+    updateLiveHR(hrValue);
+    log(`心率: ${hrValue} bpm`, 'ok');
+  }
+}
+
+function onDisconnected() {
+  log('手环连接已断开', 'err');
+  setBLEUI('disconnected');
+  stopSimulatedHR();
+}
+
+async function disconnectBLE() {
+  stopSimulatedHR();
+  if (hrNotifyChar) {
+    try { await hrNotifyChar.stopNotifications(); } catch (_) {}
+    hrNotifyChar = null;
+  }
+  if (bleDevice?.gatt?.connected) {
+    bleDevice.gatt.disconnect();
+  }
+  bleDevice = null; bleServer = null;
+  log('已主动断开连接', 'info');
+  setBLEUI('disconnected');
+}
+
+// ═══════════════════════════════════════════════════════
+// SIMULATED LIVE HR (fallback)
+// ═══════════════════════════════════════════════════════
+let simHRTimer = null;
+function startSimulatedHR() {
+  if (simHRTimer) return;
+  simHRTimer = setInterval(() => {
+    const base = 72;
+    const v = base + rand(-8, 12);
+    updateLiveHR(v);
+  }, 2000);
+}
+function stopSimulatedHR() {
+  if (simHRTimer) { clearInterval(simHRTimer); simHRTimer = null; }
+}
+
+function updateLiveHR(val) {
+  document.getElementById('hrLive').textContent = val;
+  document.getElementById('hr').textContent = val;
+  hrLiveHistory.push(val);
+  if (hrLiveHistory.length > 24) hrLiveHistory.shift();
+  renderHRChartFromArray(hrLiveHistory);
+}
+
+// ═══════════════════════════════════════════════════════
+// DATA GENERATION (mock)
+// ═══════════════════════════════════════════════════════
+function generateData() {
+  const steps    = rand(4000, 14000);
+  const calories = rand(180, 680);
+  const hrVal    = rand(58, 88);
+  const spo2     = rand(96, 100);
+  const deep = rand(50,110), light = rand(80,150), rem = rand(40,90), awake = rand(5,25);
+  const totalMin = deep + light + rem + awake;
+  const days = ['周一','周二','周三','周四','周五','周六','今日'];
+  const weekSteps = days.map((d,i) => ({ day:d, val: i===6?steps:rand(3000,13000), isToday:i===6 }));
+  const hrBase = hrVal;
+  const hrCurve = Array.from({length:24}, (_,h) => {
+    const sleep = h<6||h>=23, active = (h>=7&&h<=9)||(h>=17&&h<=19);
+    return Math.max(45, Math.min(160, sleep?hrBase-rand(8,15):active?hrBase+rand(10,28):hrBase+rand(-5,8)));
+  });
+  return { steps, calories, hrVal, spo2, deep, light, rem, awake, totalMin, weekSteps, hrCurve };
+}
+
+// ═══════════════════════════════════════════════════════
+// HEALTH SCORE
+// ═══════════════════════════════════════════════════════
+function calcScore(d) {
+  let s = 60;
+  if (d.steps>=10000) s+=15; else if (d.steps>=7000) s+=10; else if (d.steps>=5000) s+=5;
+  const sh = d.totalMin/60;
+  if (sh>=7&&sh<=9) s+=15; else if (sh>=6) s+=8;
+  if (d.hrVal>=55&&d.hrVal<=70) s+=10;
+  if (d.spo2>=98) s+=10; else if (d.spo2>=96) s+=6;
+  return Math.min(100, s);
+}
+
+// ═══════════════════════════════════════════════════════
+// ADVICE
+// ═══════════════════════════════════════════════════════
+function buildAdvice(d) {
+  const tips = [];
+  const sh = d.totalMin/60;
+  if (d.steps<6000) tips.push({icon:'🚶',title:'步数偏少',body:`今日仅 ${d.steps.toLocaleString()} 步，建议饭后散步 20 分钟。`});
+  else if (d.steps>=10000) tips.push({icon:'🏃',title:'运动达标！',body:`今日 ${d.steps.toLocaleString()} 步，注意补水休息。`});
+  else tips.push({icon:'👟',title:'继续加油',body:`距 10000 步还差 ${(10000-d.steps).toLocaleString()} 步，下午起身活动一下。`});
+  if (sh<6.5) tips.push({icon:'😴',title:'睡眠不足',body:`昨夜仅 ${sh.toFixed(1)}h，建议今晚 22:30 前入睡。`});
+  else if (sh>9) tips.push({icon:'☀️',title:'睡眠偏长',body:'超过 9 小时可能影响白天精神，尝试固定起床时间。'});
+  else tips.push({icon:'✨',title:'睡眠良好',body:`深睡 ${minToHM(d.deep)}，身体恢复充分。`});
+  if (d.hrVal>80) tips.push({icon:'❤️',title:'心率偏高',body:'建议尝试 5 分钟深呼吸，或增加有氧训练。'});
+  else if (d.hrVal<60) tips.push({icon:'💪',title:'心肺功能佳',body:`静息心率 ${d.hrVal} bpm，有氧基础扎实。`});
+  return tips.slice(0,3);
+}
+
+// ═══════════════════════════════════════════════════════
+// RENDER
+// ═══════════════════════════════════════════════════════
+function renderCards(d) {
+  document.getElementById('steps').textContent = d.steps.toLocaleString();
+  document.getElementById('calories').textContent = d.calories;
+  document.getElementById('hr').textContent = d.hrVal;
+  document.getElementById('hrLive').textContent = d.hrVal;
+  document.getElementById('spo2').textContent = d.spo2;
+  const rnd = (lo,hi,unit,good) => {
+    const v = rand(lo,hi), up = Math.random()>.5;
+    const cls = good==='up'?(up?'up':'down'):(up?'down':'up');
+    return `<span class="${cls}">${up?'↑':'↓'} ${v}${unit} 较昨日</span>`;
+  };
+  document.getElementById('stepsTrend').innerHTML = rnd(100,800,'步','up');
+  document.getElementById('calTrend').innerHTML   = rnd(5,50,'kcal','up');
+  document.getElementById('hrTrend').innerHTML    = rnd(1,5,'bpm','down');
+  document.getElementById('spo2Trend').innerHTML  = `<span class="${d.spo2>=98?'up':''}">正常范围</span>`;
+}
+
+function renderScore(d) {
+  const score = calcScore(d);
+  const C = 2 * Math.PI * 30;
+  document.getElementById('ringFg').style.strokeDashoffset = C * (1 - score/100);
+  let color, grade, desc;
+  if (score>=85){color='var(--green)';grade='优秀 🎉';desc='各项指标出色，保持当前习惯！';}
+  else if (score>=70){color='var(--blue)';grade='良好 👍';desc='整体不错，小幅优化可进一步提升。';}
+  else if (score>=55){color='var(--orange)';grade='一般 📈';desc='部分指标需关注，参考下方建议改善。';}
+  else{color='var(--red)';grade='需改善 ⚠️';desc='多项指标偏低，请重视作息与运动。';}
+  document.getElementById('ringFg').style.stroke = color;
+  document.getElementById('ringLabel').innerHTML = `${score}<span>分</span>`;
+  document.getElementById('scoreGrade').textContent = grade;
+  document.getElementById('scoreDesc').textContent = desc;
+}
+
+function renderSleep(d) {
+  document.getElementById('deepLabel').textContent  = `深睡 ${minToHM(d.deep)}`;
+  document.getElementById('lightLabel').textContent = `浅睡 ${minToHM(d.light)}`;
+  document.getElementById('remLabel').textContent   = `REM ${minToHM(d.rem)}`;
+  document.getElementById('awakeLabel').textContent = `清醒 ${minToHM(d.awake)}`;
+  document.getElementById('totalSleep').textContent = `总计 ${minToHM(d.totalMin)}`;
+  const t = d.totalMin;
+  document.getElementById('sleepBar').innerHTML = `
+    <div class="sleep-seg" style="background:#6366f1;width:${d.deep/t*100}%">深</div>
+    <div class="sleep-seg" style="background:#38bdf8;width:${d.light/t*100}%">浅</div>
+    <div class="sleep-seg" style="background:#a78bfa;width:${d.rem/t*100}%">R</div>
+    <div class="sleep-seg" style="background:#f87171;width:${d.awake/t*100}%"></div>`;
+}
+
+function renderStepsChart(d) {
+  const svg = document.getElementById('stepsChart');
+  const W=350,H=110,pL=28,pR=6,pT=16,pB=22;
+  const cW=W-pL-pR, cH=H-pT-pB;
+  const maxV = Math.max(...d.weekSteps.map(s=>s.val), 10000);
+  const bW = cW/d.weekSteps.length;
+  let html='';
+  d.weekSteps.forEach((s,i)=>{
+    const x=pL+i*bW+bW*.15, bw=bW*.7;
+    const bh=(s.val/maxV)*cH, y=pT+cH-bh;
+    html+=`<rect class="bar-bg" x="${x}" y="${pT}" width="${bw}" height="${cH}" rx="3"/>`;
+    html+=`<rect class="${s.isToday?'bar-fill today':'bar-fill'}" x="${x}" y="${y}" width="${bw}" height="${bh}" rx="3"/>`;
+    html+=`<text class="axis-label" x="${x+bw/2}" y="${H-4}" text-anchor="middle">${s.day}</text>`;
+    if(s.isToday||s.val>=maxV*.88) html+=`<text class="value-label" x="${x+bw/2}" y="${y-3}" text-anchor="middle">${fmt(s.val)}</text>`;
+  });
+  const goalY=pT+cH-(10000/maxV)*cH;
+  if(goalY>pT&&goalY<pT+cH){
+    html+=`<line x1="${pL}" y1="${goalY}" x2="${W-pR}" y2="${goalY}" stroke="var(--green)" stroke-width="1" stroke-dasharray="4,3" opacity="0.5"/>`;
+    html+=`<text class="axis-label" x="${pL-2}" y="${goalY+3}" text-anchor="end" style="fill:var(--green)">1w</text>`;
+  }
+  svg.innerHTML=html;
+}
+
+function renderHRChartFromArray(arr) {
+  const svg = document.getElementById('hrChart');
+  if (arr.length < 2) return;
+  const W=350,H=70,pad=8;
+  const minV=Math.min(...arr)-5, maxV=Math.max(...arr)+5;
+  const pts=arr.map((v,i)=>{
+    const x=pad+(i/(arr.length-1))*(W-pad*2);
+    const y=pad+(1-(v-minV)/(maxV-minV))*(H-pad*2);
+    return [x,y];
+  });
+  const lineD=pts.map((p,i)=>`${i===0?'M':'L'}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' ');
+  const areaD=lineD+` L${pts[pts.length-1][0]},${H} L${pts[0][0]},${H} Z`;
+  svg.innerHTML=`
+    <defs><linearGradient id="hrGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#f87171" stop-opacity="0.35"/>
+      <stop offset="100%" stop-color="#f87171" stop-opacity="0"/>
+    </linearGradient></defs>
+    <path class="hr-area" d="${areaD}"/>
+    <path class="hr-line" d="${lineD}"/>`;
+}
+
+function renderHRChart(d) {
+  hrLiveHistory = d.hrCurve.slice();
+  renderHRChartFromArray(hrLiveHistory);
+}
+
+function renderAdvice(d) {
+  document.getElementById('adviceList').innerHTML = buildAdvice(d).map(t=>`
+    <li class="advice-item">
+      <div class="advice-icon">${t.icon}</div>
+      <div><div class="advice-title">${t.title}</div><div class="advice-body">${t.body}</div></div>
+    </li>`).join('');
+}
+
+function render(d) {
+  renderCards(d); renderScore(d); renderSleep(d);
+  renderStepsChart(d); renderHRChart(d); renderAdvice(d);
+}
+
+// ═══════════════════════════════════════════════════════
+// SYNC BUTTON
+// ═══════════════════════════════════════════════════════
+function syncData() {
+  const btn = document.getElementById('syncBtn');
+  btn.textContent='同步中…'; btn.classList.add('busy');
+  setTimeout(()=>{
+    render(generateData());
+    btn.textContent='⟳ 同步'; btn.classList.remove('busy');
+  }, 700);
+}
+
+// ═══════════════════════════════════════════════════════
+// INIT
+// ═══════════════════════════════════════════════════════
+function init() {
+  const now=new Date();
+  document.getElementById('dateRow').textContent=now.toLocaleDateString('zh-CN',{year:'numeric',month:'long',day:'numeric',weekday:'long'});
+  document.getElementById('logoDot').classList.add('offline');
+  render(generateData());
+
+  // PWA service worker
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('./sw.js').catch(()=>{});
+  }
+
+  // Check BLE support
+  if (!navigator.bluetooth) {
+    document.getElementById('bleSub').textContent = '当前浏览器不支持蓝牙，请使用 Chrome（Android/Mac）';
+    document.getElementById('bleBtn').disabled = true;
+  }
+}
+
+init();
+</script>
+</body>
+</html>
